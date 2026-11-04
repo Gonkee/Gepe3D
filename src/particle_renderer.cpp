@@ -5,6 +5,10 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <stdexcept>
 
+#define GLFW_EXPOSE_NATIVE_X11
+#define GLFW_EXPOSE_NATIVE_GLX
+#include <GLFW/glfw3native.h>
+
 unsigned int loadShader(GLenum shaderType, const GLchar* shaderSource) {
     unsigned int shader = glCreateShader(shaderType);
     glShaderSource(shader, 1, &shaderSource, NULL);
@@ -214,6 +218,14 @@ ParticleRenderer::ParticleRenderer(
 ParticleRenderer::~ParticleRenderer() {
     glfwDestroyWindow(window);
     glfwTerminate();
+}
+
+GLContextHandle ParticleRenderer::getContext() {
+    return { reinterpret_cast<intptr_t>(glfwGetGLXContext(window)) };
+}
+
+GLDisplayHandle ParticleRenderer::getDisplay() {
+    return { reinterpret_cast<intptr_t>(glfwGetX11Display()) };
 }
 
 void ParticleRenderer::setColour(size_t index, float r, float g, float b) {

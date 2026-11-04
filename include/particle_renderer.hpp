@@ -1,5 +1,7 @@
 #pragma once
 
+#include "clgl_sharing_types.hpp"
+
 #define GLAD_GL_IMPLEMENTATION
 #include <glad/gl.h>
 #define GLFW_INCLUDE_NONE
@@ -30,6 +32,8 @@ public:
     ParticleRenderer(const ParticleRenderer&&) = delete;
     ParticleRenderer& operator=(const ParticleRenderer&&) = delete;
 
+    GLContextHandle getContext();
+    GLDisplayHandle getDisplay();
     void setWindowTitle(std::string& title);
     void closeWindow();
     int shouldClose();

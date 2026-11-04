@@ -45,7 +45,7 @@ static bool hasGlSharingExtension(const std::string& extensions) {
     return false;
 }
 
-ParticleSimulator ParticleSimulator::create(size_t particleCount) {
+ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer) {
     struct PlatformAndDevice {
         cl::Platform platform;
         cl::Device device;
@@ -109,6 +109,16 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount) {
     if (cl::Device::setDefault(defaultDevice) != defaultDevice)
         throw std::runtime_error("Error setting default device");
 
+    cl_context_properties properties[] = {
+        CL_GL_CONTEXT_KHR, reinterpret_cast<cl_context_properties>(glContext.value),
+        CL_GLX_DISPLAY_KHR, reinterpret_cast<cl_context_properties>(glDisplay.value),
+        CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(defaultPlatform()),
+        0
+    };
+    cl::Context defaultContext(defaultDevice, properties);
+    if (cl::Context::setDefault(defaultContext) != defaultContext)
+        throw std::runtime_error("Error setting default context");
+
     std::string sourceWithoutDefines(reinterpret_cast<const char*>(kernels_cl), sizeof(kernels_cl));
     std::string sourceDefines = generateKernelDefines();
     std::string fullSource = sourceDefines + sourceWithoutDefines;
@@ -131,10 +141,10 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount) {
         throw;
     }
 
-    return ParticleSimulator(particleCount, kernels);
+    return ParticleSimulator(particleCount, glPosBuffer, kernels);
 }
 
-ParticleSimulator::ParticleSimulator(size_t particleCount, cl::Program kernels)
+ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Program kernels)
     : particleCount(particleCount),
       posData    (std::vector<float>(particleCount * 3)),
       ePosData   (std::vector<float>(particleCount * 3)),
@@ -158,7 +168,10 @@ ParticleSimulator::ParticleSimulator(size_t particleCount, cl::Program kernels)
       k13_correct_fluid_velocity    (cl::Kernel(kernels, "correct_fluid_velocity"    )),
 
       // TODO: must use fixed width types like int32_t to match opencl
-      b_pos           (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_pos(cl::BufferGL(
+                CL_MEM_READ_WRITE,
+                sizeof(float) * particleCount * 3,
+                static_cast<cl_GLuint>(glPosBuffer.value))),
       b_vel           (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
       b_ePos          (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
       b_posCorrection (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),

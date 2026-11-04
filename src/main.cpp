@@ -178,8 +178,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    ParticleSimulator simulator = ParticleSimulator::create(PARTICLE_COUNT);
-
     auto [cameraViewMatrix, cameraProjectionMatrix] = getCameraMatrices(
         50.0f,
         16.0f / 9.0f,
@@ -198,6 +196,12 @@ int main(int argc, char *argv[]) {
         LIGHT_POSITION,
         cameraViewMatrix,
         cameraProjectionMatrix
+    );
+
+    ParticleSimulator simulator = ParticleSimulator::create(
+        PARTICLE_COUNT,
+        renderer.getContext(),
+        renderer.getDisplay()
     );
 
     std::random_device rd;

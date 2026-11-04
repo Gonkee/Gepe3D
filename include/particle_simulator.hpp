@@ -1,5 +1,7 @@
 #pragma once
 
+#include "clgl_sharing_types.hpp"
+
 #define CL_HPP_ENABLE_EXCEPTIONS
 #define CL_HPP_MINIMUM_OPENCL_VERSION 120
 #define CL_HPP_TARGET_OPENCL_VERSION 120
@@ -8,7 +10,7 @@
 
 class ParticleSimulator {
 public:
-    static ParticleSimulator create(size_t particleCount);
+    static ParticleSimulator create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer);
 
     ~ParticleSimulator() = default;
     // no copy or move constructors/assignment
@@ -67,7 +69,7 @@ public:
 private:
     static std::string generateKernelDefines();
 
-    ParticleSimulator(size_t particleCount, cl::Program kernels);
+    ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Program kernels);
 
     const size_t particleCount;
     std::vector<float> posData;
@@ -95,8 +97,8 @@ private:
         k12_apply_vorticity_viscosity,
         k13_correct_fluid_velocity;
 
+    const cl::BufferGL b_pos; // positions
     const cl::Buffer
-        b_pos,              // positions
         b_vel,              // velocities
         b_ePos,             // estimated positions
         b_posCorrection,    // position correction
