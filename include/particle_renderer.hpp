@@ -34,10 +34,11 @@ public:
 
     GLContextHandle getContext();
     GLDisplayHandle getDisplay();
+    GLBufferHandle getPosBuffer();
     void setWindowTitle(std::string& title);
     void closeWindow();
     int shouldClose();
-    void render(const float *data);
+    void render();
     void setColour(size_t index, float r, float g, float b);
 
 private:

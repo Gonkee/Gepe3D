@@ -75,12 +75,12 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandl
         std::println("- Max work item dimensions: {}", device.getInfo<CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS>());
         std::println("- Global memory size: {}", device.getInfo<CL_DEVICE_GLOBAL_MEM_SIZE>());
     }
-    cl::Platform defaultPlatform;
-    cl::Device defaultDevice;
+    cl::Platform clPlatform;
+    cl::Device clDevice;
     if (platformsAndDevices.size() == 1) {
         std::println("Only one platform and device found, setting as default");
-        defaultPlatform = platformsAndDevices[0].platform;
-        defaultDevice = platformsAndDevices[0].device;
+        clPlatform = platformsAndDevices[0].platform;
+        clDevice = platformsAndDevices[0].device;
     } else {
         std::println("Enter number to select platform and device:");
         std::print("> ");
@@ -88,8 +88,8 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandl
         while (true) {
             if (std::cin >> choice) {
                 if (choice < platformsAndDevices.size()) {
-                    defaultPlatform = platformsAndDevices[choice].platform;
-                    defaultDevice = platformsAndDevices[choice].device;
+                    clPlatform = platformsAndDevices[choice].platform;
+                    clDevice = platformsAndDevices[choice].device;
                     break;
                 }
                 std::println("Number out of range.");
@@ -104,25 +104,18 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandl
         }
     }
 
-    if (cl::Platform::setDefault(defaultPlatform) != defaultPlatform)
-        throw std::runtime_error("Error setting default platform");
-    if (cl::Device::setDefault(defaultDevice) != defaultDevice)
-        throw std::runtime_error("Error setting default device");
-
     cl_context_properties properties[] = {
         CL_GL_CONTEXT_KHR, reinterpret_cast<cl_context_properties>(glContext.value),
         CL_GLX_DISPLAY_KHR, reinterpret_cast<cl_context_properties>(glDisplay.value),
-        CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(defaultPlatform()),
+        CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(clPlatform()),
         0
     };
-    cl::Context defaultContext(defaultDevice, properties);
-    if (cl::Context::setDefault(defaultContext) != defaultContext)
-        throw std::runtime_error("Error setting default context");
+    cl::Context clContext(clDevice, properties);
 
     std::string sourceWithoutDefines(reinterpret_cast<const char*>(kernels_cl), sizeof(kernels_cl));
     std::string sourceDefines = generateKernelDefines();
     std::string fullSource = sourceDefines + sourceWithoutDefines;
-    cl::Program kernels(fullSource);
+    cl::Program kernels(clContext, fullSource);
     try {
         kernels.build("-cl-std=CL1.2");
     }
@@ -141,17 +134,19 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandl
         throw;
     }
 
-    return ParticleSimulator(particleCount, glPosBuffer, kernels);
+    return ParticleSimulator(particleCount, glPosBuffer, clDevice, clContext, kernels);
 }
 
-ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Program kernels)
+ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels)
     : particleCount(particleCount),
       posData    (std::vector<float>(particleCount * 3)),
       ePosData   (std::vector<float>(particleCount * 3)),
       velData    (std::vector<float>(particleCount * 3)),
       phaseData  (std::vector<int>(particleCount)),
 
-      clQueue(cl::CommandQueue(cl::Context::getDefault(), cl::Device::getDefault())),
+      clDevice(clDevice),
+      clContext(clContext),
+      clQueue(cl::CommandQueue(clContext, clDevice)),
       // TODO: probably change to kernel functors for convenience
       k01_predict_positions         (cl::Kernel(kernels, "predict_positions"         )),
       k02_assign_particle_cells     (cl::Kernel(kernels, "assign_particle_cells"     )),
@@ -167,25 +162,22 @@ ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosB
       k12_apply_vorticity_viscosity (cl::Kernel(kernels, "apply_vorticity_viscosity" )),
       k13_correct_fluid_velocity    (cl::Kernel(kernels, "correct_fluid_velocity"    )),
 
-      // TODO: must use fixed width types like int32_t to match opencl
-      b_pos(cl::BufferGL(
-                CL_MEM_READ_WRITE,
-                sizeof(float) * particleCount * 3,
-                static_cast<cl_GLuint>(glPosBuffer.value))),
-      b_vel           (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
-      b_ePos          (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
-      b_posCorrection (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
-      b_vorticities   (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
-      b_velCorrection (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
-      b_imass         (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount)),
-      b_lambdas       (cl::Buffer(CL_MEM_READ_WRITE, sizeof(float) * particleCount)),
+      b_pos(cl::BufferGL(clContext, CL_MEM_READ_WRITE, static_cast<cl_GLuint>(glPosBuffer.value))),
+      glMemoryObjects({b_pos}),
+      b_vel           (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_ePos          (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_posCorrection (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_vorticities   (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_velCorrection (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount * 3)),
+      b_imass         (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount)),
+      b_lambdas       (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(float) * particleCount)),
 
-      b_phase               (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
-      b_sortedParticleIDs   (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
-      b_cellIDsOfParticles  (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
-      b_particleIDinCell    (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
-      b_cellStartAndEndIDs  (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * cellCount * 2)),
-      b_numParticlesPerCell (cl::Buffer(CL_MEM_READ_WRITE, sizeof(int32_t) * cellCount))
+      b_phase               (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
+      b_sortedParticleIDs   (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
+      b_cellIDsOfParticles  (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
+      b_particleIDinCell    (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * particleCount)),
+      b_cellStartAndEndIDs  (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * cellCount * 2)),
+      b_numParticlesPerCell (cl::Buffer(clContext, CL_MEM_READ_WRITE, sizeof(int32_t) * cellCount))
 
 {
     enqueueFillBufferHelper<float>(b_imass, 1, particleCount);
@@ -236,7 +228,9 @@ void ParticleSimulator::addDistConstraint(size_t p1, size_t p2, float distance) 
 }
 
 void ParticleSimulator::finaliseSetup() {
+    clQueue.enqueueAcquireGLObjects(&glMemoryObjects);
     enqueueWriteBufferHelper(b_pos, posData);
+    clQueue.enqueueReleaseGLObjects(&glMemoryObjects);
     enqueueWriteBufferHelper(b_vel, velData);
     enqueueWriteBufferHelper(b_phase, phaseData);
 
@@ -261,8 +255,8 @@ void ParticleSimulator::finaliseSetup() {
         particleConstraints[particleConstraintsCursors[c.p2]++] = { c.p1, c.distance };
     }
     // send the calculated constraint data to the device
-    b_particleConstraints = cl::Buffer(CL_MEM_READ_ONLY, sizeof(ParticleConstraint) * particleConstraints.size());
-    b_particleConstraintsOffsets = cl::Buffer(CL_MEM_READ_ONLY, sizeof(uint32_t) * particleConstraintsOffsets.size());
+    b_particleConstraints = cl::Buffer(clContext, CL_MEM_READ_ONLY, sizeof(ParticleConstraint) * particleConstraints.size());
+    b_particleConstraintsOffsets = cl::Buffer(clContext, CL_MEM_READ_ONLY, sizeof(uint32_t) * particleConstraintsOffsets.size());
     enqueueWriteBufferHelper(b_particleConstraints, particleConstraints);
     enqueueWriteBufferHelper(b_particleConstraintsOffsets, particleConstraintsOffsets);
     clQueue.finish();
@@ -290,6 +284,8 @@ void ParticleSimulator::update(float staticParticleVelX, float staticParticleVel
         throw std::runtime_error("attempted to update simulator state before setup has been finalised; call finaliseSetup()");
     }
 
+    clQueue.enqueueAcquireGLObjects(&glMemoryObjects);
+
     enqueueFillBufferHelper<int32_t>(b_sortedParticleIDs, 0, particleCount);
     enqueueFillBufferHelper<int32_t>(b_numParticlesPerCell, 0, cellCount);
     enqueueFillBufferHelper<float>  (b_posCorrection, 0, particleCount * 3);
@@ -314,12 +310,7 @@ void ParticleSimulator::update(float staticParticleVelX, float staticParticleVel
     enqueueKernelHelper(k12_apply_vorticity_viscosity, particleCount  , b_pos, b_vel, b_vorticities, b_velCorrection, b_imass, DELTA_TIME, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
     enqueueKernelHelper(k13_correct_fluid_velocity   , particleCount  , b_vel, b_velCorrection);
 
-    // read position and velocity data from GPU
-    enqueueReadBufferHelper(b_pos, posData);
-    enqueueReadBufferHelper(b_vel, velData);
+    clQueue.enqueueReleaseGLObjects(&glMemoryObjects);
     clQueue.finish();
 }
 
-const float *ParticleSimulator::getPosData() {
-    return posData.data();
-}

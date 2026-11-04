@@ -201,7 +201,8 @@ int main(int argc, char *argv[]) {
     ParticleSimulator simulator = ParticleSimulator::create(
         PARTICLE_COUNT,
         renderer.getContext(),
-        renderer.getDisplay()
+        renderer.getDisplay(),
+        renderer.getPosBuffer()
     );
 
     std::random_device rd;
@@ -246,7 +247,7 @@ int main(int argc, char *argv[]) {
             0,
             sin(totalSimulationTime * 1.5f) * ParticleSimulator::MAX_Z * 0.4f
         );
-        renderer.render(simulator.getPosData());
+        renderer.render();
         totalSimulationTime += ParticleSimulator::DELTA_TIME;
 
         // track performance

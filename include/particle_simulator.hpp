@@ -20,7 +20,6 @@ public:
     ParticleSimulator& operator=(const ParticleSimulator&&) = delete;
 
     void update(float staticParticleVelX, float staticParticleVelY, float staticParticleVelZ);
-    const float *getPosData();
     void setPos(size_t index, float x, float y, float z);
     glm::vec3 getPos(size_t index);
     void setPhase(size_t index, int phase);
@@ -69,7 +68,7 @@ public:
 private:
     static std::string generateKernelDefines();
 
-    ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Program kernels);
+    ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels);
 
     const size_t particleCount;
     std::vector<float> posData;
@@ -77,7 +76,6 @@ private:
     std::vector<float> velData;
     std::vector<int>   phaseData;
 
-    const cl::Platform clPlatform;
     const cl::Device clDevice;
     const cl::Context clContext;
     const cl::CommandQueue clQueue;
@@ -98,6 +96,7 @@ private:
         k13_correct_fluid_velocity;
 
     const cl::BufferGL b_pos; // positions
+    const std::vector<cl::Memory> glMemoryObjects;
     const cl::Buffer
         b_vel,              // velocities
         b_ePos,             // estimated positions

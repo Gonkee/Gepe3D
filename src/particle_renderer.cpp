@@ -216,6 +216,12 @@ ParticleRenderer::ParticleRenderer(
 }
 
 ParticleRenderer::~ParticleRenderer() {
+    glfwMakeContextCurrent(window);
+    glDeleteVertexArrays(1, &particlesVAO);
+    glDeleteBuffers(1, &billboardQuadVerticesVBO);
+    glDeleteBuffers(1, &particlePositionsVBO);
+    glDeleteBuffers(1, &particleColoursVBO);
+    glDeleteProgram(shaderProgram);
     glfwDestroyWindow(window);
     glfwTerminate();
 }
@@ -226,6 +232,10 @@ GLContextHandle ParticleRenderer::getContext() {
 
 GLDisplayHandle ParticleRenderer::getDisplay() {
     return { reinterpret_cast<intptr_t>(glfwGetX11Display()) };
+}
+
+GLBufferHandle ParticleRenderer::getPosBuffer() {
+    return { static_cast<uint32_t>(particlePositionsVBO) };
 }
 
 void ParticleRenderer::setColour(size_t index, float r, float g, float b) {
@@ -245,7 +255,7 @@ void ParticleRenderer::closeWindow() {
 
 int ParticleRenderer::shouldClose() { return glfwWindowShouldClose(window); }
 
-void ParticleRenderer::render(const float *posData) {
+void ParticleRenderer::render() {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
         glfwSetWindowShouldClose(window, GLFW_TRUE);
     }
@@ -262,8 +272,8 @@ void ParticleRenderer::render(const float *posData) {
         glBufferSubData(GL_ARRAY_BUFFER, 0, particleCount * 3 * sizeof(float), colourData.data());
         colourDirty = false;
     }
-    glBindBuffer(GL_ARRAY_BUFFER, particlePositionsVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, particleCount * 3 * sizeof(float), posData);
+    // glBindBuffer(GL_ARRAY_BUFFER, particlePositionsVBO);
+    // glBufferSubData(GL_ARRAY_BUFFER, 0, particleCount * 3 * sizeof(float), posData);
 
     glBindVertexArray(particlesVAO);
     glDrawArraysInstanced(GL_TRIANGLES, 0, 6, particleCount);
