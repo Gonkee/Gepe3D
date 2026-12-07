@@ -10,33 +10,34 @@
 #include <cmath>
 #include <ranges>
 #include <sstream>
+#include <fstream>
 #include <glm/geometric.hpp>
 
-std::string ParticleSimulator::generateKernelDefines() {
+std::string generateKernelDefines() {
     std::string defines = "";
-    defines += std::format("#define MAX_X {:.4f}f\n"       , MAX_X);
-    defines += std::format("#define MAX_Y {:.4f}f\n"       , MAX_Y);
-    defines += std::format("#define MAX_Z {:.4f}f\n"       , MAX_Z);
-    defines += std::format("#define CELLCOUNT_X {}\n"      , gridRowsX);
-    defines += std::format("#define CELLCOUNT_Y {}\n"      , gridRowsY);
-    defines += std::format("#define CELLCOUNT_Z {}\n"      , gridRowsZ);
-    defines += std::format("#define CELL_WIDTH {:.4f}f\n"  , GRID_CELL_WIDTH);
-    defines += std::format("#define KERNEL_SIZE {:.4f}f\n" , KERNEL_SIZE);
-    defines += std::format("#define REST_DENSITY {:.4f}f\n", REST_DENSITY);
-    defines += std::format("#define PHASE_LIQUID {}\n"     , PHASE_LIQUID);
-    defines += std::format("#define PHASE_SOLID {}\n"      , PHASE_SOLID);
-    defines += std::format("#define PHASE_STATIC {}\n"     , PHASE_STATIC);
-    defines += std::format("#define MAX_VEL {:.4f}f\n", PARTICLE_MAX_VELOCITY);
-    defines += std::format("#define RELAXATION {:.4f}f\n", RELAXATION);
-    defines += std::format("#define K_P {:.4f}f\n", K_P);
-    defines += std::format("#define E_P {:.4f}f\n", E_P);
-    defines += std::format("#define DQ_P {:.4f}f\n", DQ_P);
-    defines += std::format("#define VISCOSITY_COEFF {:.4f}f\n", VISCOSITY_COEFF);
-    defines += std::format("#define CONSTRAINT_SOLVER_STIFFNESS {:.4f}f\n", CONSTRAINT_SOLVER_STIFFNESS);
+    defines += std::format("#define MAX_X {:.4f}f\n"       , ParticleSimulator::MAX_X);
+    defines += std::format("#define MAX_Y {:.4f}f\n"       , ParticleSimulator::MAX_Y);
+    defines += std::format("#define MAX_Z {:.4f}f\n"       , ParticleSimulator::MAX_Z);
+    defines += std::format("#define CELLCOUNT_X {}\n"      , ParticleSimulator::gridRowsX);
+    defines += std::format("#define CELLCOUNT_Y {}\n"      , ParticleSimulator::gridRowsY);
+    defines += std::format("#define CELLCOUNT_Z {}\n"      , ParticleSimulator::gridRowsZ);
+    defines += std::format("#define CELL_WIDTH {:.4f}f\n"  , ParticleSimulator::GRID_CELL_WIDTH);
+    defines += std::format("#define KERNEL_SIZE {:.4f}f\n" , ParticleSimulator::KERNEL_SIZE);
+    defines += std::format("#define REST_DENSITY {:.4f}f\n", ParticleSimulator::REST_DENSITY);
+    defines += std::format("#define PHASE_LIQUID {}\n"     , ParticleSimulator::PHASE_LIQUID);
+    defines += std::format("#define PHASE_SOLID {}\n"      , ParticleSimulator::PHASE_SOLID);
+    defines += std::format("#define PHASE_STATIC {}\n"     , ParticleSimulator::PHASE_STATIC);
+    defines += std::format("#define MAX_VEL {:.4f}f\n"     , ParticleSimulator::PARTICLE_MAX_VELOCITY);
+    defines += std::format("#define RELAXATION {:.4f}f\n"  , ParticleSimulator::RELAXATION);
+    defines += std::format("#define K_P {:.4f}f\n"         , ParticleSimulator::K_P);
+    defines += std::format("#define E_P {:.4f}f\n"         , ParticleSimulator::E_P);
+    defines += std::format("#define DQ_P {:.4f}f\n"        , ParticleSimulator::DQ_P);
+    defines += std::format("#define VISCOSITY_COEFF {:.4f}f\n", ParticleSimulator::VISCOSITY_COEFF);
+    defines += std::format("#define CONSTRAINT_SOLVER_STIFFNESS {:.4f}f\n", ParticleSimulator::CONSTRAINT_SOLVER_STIFFNESS);
     return defines;
 }
 
-static bool hasGlSharingExtension(const std::string& extensions) {
+bool hasGlSharingExtension(const std::string& extensions) {
     std::istringstream stream(extensions);
     std::string item;
     while (stream >> item) {
@@ -45,13 +46,13 @@ static bool hasGlSharingExtension(const std::string& extensions) {
     return false;
 }
 
-ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer) {
-    struct PlatformAndDevice {
-        cl::Platform platform;
-        cl::Device device;
-    };
-    std::vector<PlatformAndDevice> platformsAndDevices;
+struct PlatformAndDevice {
+    cl::Platform platform;
+    cl::Device device;
+};
 
+PlatformAndDevice getPlatformAndDevice() {
+    std::vector<PlatformAndDevice> platformsAndDevices;
     std::vector<cl::Platform> platforms;
     if (cl::Platform::get(&platforms) != CL_SUCCESS)
         throw std::runtime_error("Error finding OpenCL platforms");
@@ -103,41 +104,90 @@ ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandl
             std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         }
     }
+    return { clPlatform, clDevice };
+}
 
+struct ContextAndProgram {
+    cl::Context clContext;
+    cl::Program clProgram;
+};
+
+ContextAndProgram getContextAndProgram(cl::Device clDevice, const cl_context_properties *properties) {
+    cl::Context clContext(clDevice, properties);
+    std::string sourceWithoutDefines(reinterpret_cast<const char*>(kernels_cl), sizeof(kernels_cl));
+    std::string sourceDefines = generateKernelDefines();
+    std::string fullSource = sourceDefines + sourceWithoutDefines;
+    cl::Program clProgram(clContext, fullSource);
+    try {
+        clProgram.build("-cl-std=CL1.2");
+    }
+    catch (const cl::Error& e) {
+        std::println(std::cerr, "OpenCL build failed: {}", e.what());
+        cl_int err;
+        auto buildInfo = clProgram.getBuildInfo<CL_PROGRAM_BUILD_LOG>(&err);
+        if (err != CL_SUCCESS) {
+            std::println(std::cerr, "Failed to get build info.");
+        } else {
+            for (const auto& [device, log] : buildInfo) {
+                std::println(
+                    std::cerr,
+                    "Build log for {}:\n\t{}",
+                    device.getInfo<CL_DEVICE_NAME>(),
+                    log
+                );
+            }
+        }
+        throw;
+    }
+    return { clContext, clProgram };
+}
+
+void ParticleSimulator::compileAndDumpKernels() {
+    auto [clPlatform, clDevice] = getPlatformAndDevice();
+    auto [clContext, clProgram] = getContextAndProgram(clDevice, nullptr);
+    std::println("Attempting to dump CL program binary.");
+    std::println("File extension will be .bin but it's implementation defined whether output is binary or text.");
+    cl_int err;
+    std::vector<std::vector<unsigned char>> binaries = clProgram.getInfo<CL_PROGRAM_BINARIES>(&err);
+    if (err != CL_SUCCESS) {
+        std::println("Failed to get CL program binary.");
+        return;
+    }
+
+    for (const auto& [i, b] : std::views::enumerate(binaries)) {
+        std::string filename = std::format("cl_binary_{}.bin", i);
+        std::ofstream file(filename);
+        if (!file) {
+            std::println("Failed to open file {} to dump binary for device {}.", filename, i);
+            continue;
+        }
+        if (!b.empty()) {
+            file.write(
+                reinterpret_cast<const char*>(b.data()),
+                static_cast<std::streamsize>(b.size())
+            );
+        }
+        if (!file) {
+            std::println("Failed to write to output file {}.", filename);
+        } else {
+            std::println("Wrote device {}'s binary to file {}.", i, filename);
+        }
+    }
+}
+
+ParticleSimulator ParticleSimulator::create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer) {
+    auto [clPlatform, clDevice] = getPlatformAndDevice();
     cl_context_properties properties[] = {
         CL_GL_CONTEXT_KHR, reinterpret_cast<cl_context_properties>(glContext.value),
         CL_GLX_DISPLAY_KHR, reinterpret_cast<cl_context_properties>(glDisplay.value),
         CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(clPlatform()),
         0
     };
-    cl::Context clContext(clDevice, properties);
-
-    std::string sourceWithoutDefines(reinterpret_cast<const char*>(kernels_cl), sizeof(kernels_cl));
-    std::string sourceDefines = generateKernelDefines();
-    std::string fullSource = sourceDefines + sourceWithoutDefines;
-    cl::Program kernels(clContext, fullSource);
-    try {
-        kernels.build("-cl-std=CL1.2");
-    }
-    catch (const cl::Error& e) {
-        std::println(std::cerr, "OpenCL build failed: {}", e.what());
-        cl_int buildErr = CL_SUCCESS;
-        auto buildInfo = kernels.getBuildInfo<CL_PROGRAM_BUILD_LOG>(&buildErr);
-        for (const auto& [device, log] : buildInfo) {
-            std::println(
-                std::cerr,
-                "Build log for {}:\n\t{}",
-                device.getInfo<CL_DEVICE_NAME>(),
-                log
-            );
-        }
-        throw;
-    }
-
-    return ParticleSimulator(particleCount, glPosBuffer, clDevice, clContext, kernels);
+    auto [clContext, clProgram] = getContextAndProgram(clDevice, properties);
+    return ParticleSimulator(particleCount, glPosBuffer, clDevice, clContext, clProgram);
 }
 
-ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels)
+ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program clProgram)
     : particleCount(particleCount),
       posData    (std::vector<float>(particleCount * 3)),
       ePosData   (std::vector<float>(particleCount * 3)),
@@ -148,19 +198,19 @@ ParticleSimulator::ParticleSimulator(size_t particleCount, GLBufferHandle glPosB
       clContext(clContext),
       clQueue(cl::CommandQueue(clContext, clDevice)),
       // TODO: probably change to kernel functors for convenience
-      k01_predict_positions         (cl::Kernel(kernels, "predict_positions"         )),
-      k02_assign_particle_cells     (cl::Kernel(kernels, "assign_particle_cells"     )),
-      k03_find_cells_start_and_end  (cl::Kernel(kernels, "find_cells_start_and_end"  )),
-      k04_sort_particle_ids_by_cell (cl::Kernel(kernels, "sort_particle_ids_by_cell" )),
-      k05_compute_lambdas           (cl::Kernel(kernels, "compute_lambdas"           )),
-      k06_compute_fluid_corrections (cl::Kernel(kernels, "compute_fluid_corrections" )),
-      k07_compute_solid_corrections (cl::Kernel(kernels, "compute_solid_corrections" )),
-      k08_apply_corrections         (cl::Kernel(kernels, "apply_corrections"         )),
-      k09_solve_distance_constraints(cl::Kernel(kernels, "solve_distance_constraints")),
-      k10_update_velocity           (cl::Kernel(kernels, "update_velocity"           )),
-      k11_compute_vorticity         (cl::Kernel(kernels, "compute_vorticity"         )),
-      k12_apply_vorticity_viscosity (cl::Kernel(kernels, "apply_vorticity_viscosity" )),
-      k13_correct_fluid_velocity    (cl::Kernel(kernels, "correct_fluid_velocity"    )),
+      k01_predict_positions         (cl::Kernel(clProgram, "predict_positions"         )),
+      k02_assign_particle_cells     (cl::Kernel(clProgram, "assign_particle_cells"     )),
+      k03_find_cells_start_and_end  (cl::Kernel(clProgram, "find_cells_start_and_end"  )),
+      k04_sort_particle_ids_by_cell (cl::Kernel(clProgram, "sort_particle_ids_by_cell" )),
+      k05_compute_lambdas           (cl::Kernel(clProgram, "compute_lambdas"           )),
+      k06_compute_fluid_corrections (cl::Kernel(clProgram, "compute_fluid_corrections" )),
+      k07_compute_solid_corrections (cl::Kernel(clProgram, "compute_solid_corrections" )),
+      k08_apply_corrections         (cl::Kernel(clProgram, "apply_corrections"         )),
+      k09_solve_distance_constraints(cl::Kernel(clProgram, "solve_distance_constraints")),
+      k10_update_velocity           (cl::Kernel(clProgram, "update_velocity"           )),
+      k11_compute_vorticity         (cl::Kernel(clProgram, "compute_vorticity"         )),
+      k12_apply_vorticity_viscosity (cl::Kernel(clProgram, "apply_vorticity_viscosity" )),
+      k13_correct_fluid_velocity    (cl::Kernel(clProgram, "correct_fluid_velocity"    )),
 
       b_pos(cl::BufferGL(clContext, CL_MEM_READ_WRITE, static_cast<cl_GLuint>(glPosBuffer.value))),
       glMemoryObjects({b_pos}),

@@ -173,6 +173,9 @@ int main(int argc, char *argv[]) {
     bool bench = false;
     if (argc == 2 && std::string_view(argv[1]) == "bench") {
         bench = true;
+    } else if (argc == 2 && std::string_view(argv[1]) == "objdump") {
+        ParticleSimulator::compileAndDumpKernels();
+        return 0;
     } else if (argc != 1) {
         std::cerr << "Too many/unknown arguments!" << std::endl;
         return 1;

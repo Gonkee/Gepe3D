@@ -10,6 +10,7 @@
 
 class ParticleSimulator {
 public:
+    static void compileAndDumpKernels();
     static ParticleSimulator create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer);
 
     ~ParticleSimulator() = default;
@@ -66,8 +67,6 @@ public:
         lowCenter = glm::vec3(MAX_X, MAX_Y / 3, MAX_Z) / 2.0f;
 
 private:
-    static std::string generateKernelDefines();
-
     ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels);
 
     const size_t particleCount;
