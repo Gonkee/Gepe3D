@@ -7,11 +7,14 @@
 #define CL_HPP_TARGET_OPENCL_VERSION 120
 #include <CL/opencl.hpp>
 #include <glm/vec3.hpp>
+#include <string>
+#include <utility>
+#include <vector>
 
 class ParticleSimulator {
 public:
     static void compileAndDumpKernels();
-    static ParticleSimulator create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer);
+    static ParticleSimulator create(size_t particleCount, GLContextHandle glContext, GLDisplayHandle glDisplay, GLBufferHandle glPosBuffer, bool enableProfiling = false);
 
     ~ParticleSimulator() = default;
     // no copy or move constructors/assignment
@@ -26,6 +29,7 @@ public:
     void setPhase(size_t index, int phase);
     void addDistConstraint(size_t particleIndex1, size_t particleIndex2, float dist);
     void finaliseSetup();
+    void printKernelTimings() const;
 
     static constexpr int
         PHASE_LIQUID = 0,
@@ -67,7 +71,7 @@ public:
         lowCenter = glm::vec3(MAX_X, MAX_Y / 3, MAX_Z) / 2.0f;
 
 private:
-    ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels);
+    ParticleSimulator(size_t particleCount, GLBufferHandle glPosBuffer, cl::Device clDevice, cl::Context clContext, cl::Program kernels, bool enableProfiling);
 
     const size_t particleCount;
     std::vector<float> posData;
@@ -79,7 +83,17 @@ private:
     const cl::Context clContext;
     const cl::CommandQueue clQueue;
 
-    cl::Kernel
+    size_t frameCount = 0;
+    bool profilingEnabled = false;
+
+    struct KernelWithInfo {
+        cl::Kernel kernel;
+        cl::Event event;
+        const char* name;
+        size_t execNanoseconds;
+    };
+
+    enum KernelName {
         k01_predict_positions,
         k02_assign_particle_cells,
         k03_find_cells_start_and_end,
@@ -87,12 +101,19 @@ private:
         k05_compute_lambdas,
         k06_compute_fluid_corrections,
         k07_compute_solid_corrections,
-        k08_apply_corrections,
+        k08_apply_corrections_1,
         k09_solve_distance_constraints,
-        k10_update_velocity,
-        k11_compute_vorticity,
-        k12_apply_vorticity_viscosity,
-        k13_correct_fluid_velocity;
+        k10_apply_corrections_2,
+        k11_update_velocity,
+        k12_compute_vorticity,
+        k13_apply_vorticity_viscosity,
+        k14_correct_fluid_velocity,
+        kernelCount
+    };
+
+    static KernelWithInfo makeKernel(const cl::Program& clProgram, const char* name);
+    static std::array<KernelWithInfo, kernelCount> makeKernels(const cl::Program& clProgram);
+    std::array<KernelWithInfo, kernelCount> kernels;
 
     const cl::BufferGL b_pos; // positions
     const std::vector<cl::Memory> glMemoryObjects;
@@ -132,7 +153,7 @@ private:
     std::vector<Constraint> constraints;
 
     template <typename... Args>
-    void enqueueKernelHelper(cl::Kernel& kernel, size_t numWorkUnits, Args&&... args);
+    void enqueueKernelHelper(KernelName kernelName, size_t numWorkUnits, Args&&... args);
 
     template <typename T>
     void enqueueWriteBufferHelper(const cl::Buffer& buffer, const std::vector<T>& vector);

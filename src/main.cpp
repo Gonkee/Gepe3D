@@ -10,6 +10,14 @@
 #include <chrono>
 #include <iostream>
 
+constexpr bool DEBUG_MODE =
+#ifndef NDEBUG
+    true
+#else
+    false
+#endif
+;
+
 constexpr size_t BENCHMARK_NUM_SECONDS = 30;
 
 constexpr float PARTICLE_RADIUS = 0.2f;
@@ -201,11 +209,13 @@ int main(int argc, char *argv[]) {
         cameraProjectionMatrix
     );
 
+    bool profilingEnabled = bench && DEBUG_MODE;
     ParticleSimulator simulator = ParticleSimulator::create(
         PARTICLE_COUNT,
         renderer.getContext(),
         renderer.getDisplay(),
-        renderer.getPosBuffer()
+        renderer.getPosBuffer(),
+        profilingEnabled
     );
 
     std::random_device rd;
@@ -273,6 +283,7 @@ int main(int argc, char *argv[]) {
                         benchFpsTotal / benchFpsCount,
                         BENCHMARK_NUM_SECONDS
                     );
+                    if (profilingEnabled) simulator.printKernelTimings();
                     renderer.closeWindow();
                 }
             }
