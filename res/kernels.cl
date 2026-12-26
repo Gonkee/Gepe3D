@@ -136,7 +136,6 @@ float w_poly6(float dist, float h) {
 
 
 float w_spikygrad(float dist, float h) {
-    dist = clamp(dist, (float) 0, (float) h);
     return ( -45 / (M_PI_F * pow(h, 6)) ) * (h - dist) * (h - dist);
 }
 
@@ -316,7 +315,9 @@ kernel void compute_vorticity (
         if (i == j) continue;
         float3 velDiff = getVec(velBuffer, j) - vel;
         float3 posDiff = pos - getVec(posBuffer, j);
-        float3 grad = w_spikygrad( length(posDiff), KERNEL_SIZE ) * normalize(posDiff);
+        float dist = length(posDiff);
+        if (dist > KERNEL_SIZE) continue;
+        float3 grad = w_spikygrad( dist, KERNEL_SIZE ) * normalize(posDiff);
         vorticity += cross(velDiff, grad);
     END_FOREACH_NEIGHBOUR_j
 
@@ -352,7 +353,9 @@ kernel void apply_vorticity_viscosity (
     FOREACH_NEIGHBOUR_j
         float3 velDiff = getVec(velBuffer, j) - vel;
         float3 posDiff = pos - getVec(posBuffer, j);
-        avgNeighbourVelDiff += velDiff * w_poly6( length(posDiff), KERNEL_SIZE );
+        float dist = length(posDiff);
+        if (dist > KERNEL_SIZE) continue;
+        avgNeighbourVelDiff += velDiff * w_poly6( dist, KERNEL_SIZE );
         if (i == j) continue;
         float3 vort_j = getVec(vorticities, j);
         vortMagGrad += length(vort_j) * w_spikygrad( length(posDiff), KERNEL_SIZE ) * normalize(posDiff);
