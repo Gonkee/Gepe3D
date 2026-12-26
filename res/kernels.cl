@@ -21,6 +21,15 @@
 
 #define END_FOREACH_NEIGHBOUR_j }}}}
 
+inline float w_poly6(float dist) {
+    float tmp = KERNEL_SIZE * KERNEL_SIZE - dist * dist;
+    return ( 315.0f / (64.0f * M_PI_F * pow(KERNEL_SIZE, 9)) ) * tmp * tmp * tmp;
+}
+
+inline float w_spikygrad(float dist) {
+    return ( -45 / (M_PI_F * pow(KERNEL_SIZE, 6)) ) * (KERNEL_SIZE - dist) * (KERNEL_SIZE - dist);
+}
+
 float3 getVec(global float *buffer, int i) {
     return (float3) ( buffer[i * 3 + 0], buffer[i * 3 + 1], buffer[i * 3 + 2] );
 }
@@ -127,17 +136,6 @@ kernel void sort_particle_ids_by_cell (
     sortedParticleIDs[sortedID] = i;
 }
 
-
-float w_poly6(float dist, float h) {
-    float tmp = h * h - dist * dist;
-    return ( 315.0f / (64.0f * M_PI_F * pow(h, 9)) ) * tmp * tmp * tmp;
-}
-
-
-float w_spikygrad(float dist, float h) {
-    return ( -45 / (M_PI_F * pow(h, 6)) ) * (h - dist) * (h - dist);
-}
-
 kernel void compute_lambdas(
     global float *eposBuffer,
     global float *imasses,
@@ -163,8 +161,8 @@ kernel void compute_lambdas(
         float3 diff = epos1 - epos2;
         float dist = length(diff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
-        if (imasses[j] > 0) density += (1.0 / imasses[j]) * w_poly6(dist, KERNEL_SIZE);
-        float kgrad = w_spikygrad(dist, KERNEL_SIZE);
+        if (imasses[j] > 0) density += (1.0 / imasses[j]) * w_poly6(dist);
+        float kgrad = w_spikygrad(dist);
         float tmp = kgrad / REST_DENSITY;
         gradN += tmp * tmp;
         gradS += (diff / dist) * kgrad;
@@ -198,8 +196,8 @@ kernel void compute_fluid_corrections(
         float dist = length(diff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
         numNeighbours++;
-        float3 grad = w_spikygrad(dist, KERNEL_SIZE) * (diff / dist);
-        float artificialPressure = -K_P * pow( w_poly6(dist, KERNEL_SIZE) / w_poly6(DQ_P * KERNEL_SIZE, KERNEL_SIZE), E_P );
+        float3 grad = w_spikygrad(dist) * (diff / dist);
+        float artificialPressure = -K_P * pow( w_poly6(dist) / w_poly6(DQ_P * KERNEL_SIZE), E_P );
         correction += (lambdas[i] + lambdas[j] + artificialPressure) * grad;
     END_FOREACH_NEIGHBOUR_j
 
@@ -313,7 +311,7 @@ kernel void compute_vorticity (
         float3 posDiff = pos - getVec(posBuffer, j);
         float dist = length(posDiff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
-        float3 grad = w_spikygrad( dist, KERNEL_SIZE ) * (posDiff / dist);
+        float3 grad = w_spikygrad(dist) * (posDiff / dist);
         vorticity += cross(velDiff, grad);
     END_FOREACH_NEIGHBOUR_j
 
@@ -352,9 +350,9 @@ kernel void apply_vorticity_viscosity (
         float3 posDiff = pos - getVec(posBuffer, j);
         float dist = length(posDiff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
-        avgNeighbourVelDiff += velDiff * w_poly6( dist, KERNEL_SIZE );
+        avgNeighbourVelDiff += velDiff * w_poly6(dist);
         float3 vort_j = getVec(vorticities, j);
-        vortMagGrad += length(vort_j) * w_spikygrad( dist, KERNEL_SIZE ) * (posDiff / dist);
+        vortMagGrad += length(vort_j) * w_spikygrad(dist) * (posDiff / dist);
     END_FOREACH_NEIGHBOUR_j
 
     float3 vorticity_force = RELAXATION * cross( normalize(vortMagGrad), vort_i );
