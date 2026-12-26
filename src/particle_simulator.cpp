@@ -186,15 +186,14 @@ std::array<ParticleSimulator::KernelWithInfo, ParticleSimulator::kernelCount> Pa
     kernels[k03_find_cells_start_and_end  ] = makeKernel(clProgram, "find_cells_start_and_end"  );
     kernels[k04_sort_particle_ids_by_cell ] = makeKernel(clProgram, "sort_particle_ids_by_cell" );
     kernels[k05_compute_lambdas           ] = makeKernel(clProgram, "compute_lambdas"           );
-    kernels[k06_compute_fluid_corrections ] = makeKernel(clProgram, "compute_fluid_corrections" );
-    kernels[k07_compute_solid_corrections ] = makeKernel(clProgram, "compute_solid_corrections" );
-    kernels[k08_apply_corrections_1       ] = makeKernel(clProgram, "apply_corrections"         );
-    kernels[k09_solve_distance_constraints] = makeKernel(clProgram, "solve_distance_constraints");
-    kernels[k10_apply_corrections_2       ] = makeKernel(clProgram, "apply_corrections"         );
-    kernels[k11_update_velocity           ] = makeKernel(clProgram, "update_velocity"           );
-    kernels[k12_compute_vorticity         ] = makeKernel(clProgram, "compute_vorticity"         );
-    kernels[k13_apply_vorticity_viscosity ] = makeKernel(clProgram, "apply_vorticity_viscosity" );
-    kernels[k14_correct_fluid_velocity    ] = makeKernel(clProgram, "correct_fluid_velocity"    );
+    kernels[k06_compute_corrections       ] = makeKernel(clProgram, "compute_corrections"       );
+    kernels[k07_apply_corrections_1       ] = makeKernel(clProgram, "apply_corrections"         );
+    kernels[k08_solve_distance_constraints] = makeKernel(clProgram, "solve_distance_constraints");
+    kernels[k09_apply_corrections_2       ] = makeKernel(clProgram, "apply_corrections"         );
+    kernels[k10_update_velocity           ] = makeKernel(clProgram, "update_velocity"           );
+    kernels[k11_compute_vorticity         ] = makeKernel(clProgram, "compute_vorticity"         );
+    kernels[k12_apply_vorticity_viscosity ] = makeKernel(clProgram, "apply_vorticity_viscosity" );
+    kernels[k13_correct_fluid_velocity    ] = makeKernel(clProgram, "correct_fluid_velocity"    );
     return kernels;
 }
 
@@ -373,17 +372,16 @@ void ParticleSimulator::update(float staticParticleVelX, float staticParticleVel
 
     // correct the predicted positions to satisfy fluid and contact constraints
     enqueueKernelHelper(k05_compute_lambdas           , particleCount  , b_ePos, b_imass, b_lambdas, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
-    enqueueKernelHelper(k06_compute_fluid_corrections , particleCount  , b_ePos, b_imass, b_lambdas, b_posCorrection, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
-    enqueueKernelHelper(k07_compute_solid_corrections , particleCount  , b_ePos, b_imass, b_posCorrection, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
-    enqueueKernelHelper(k08_apply_corrections_1       , particleCount  , b_pos, b_ePos, b_posCorrection, b_phase);
-    enqueueKernelHelper(k09_solve_distance_constraints, particleCount, b_particleConstraints, b_particleConstraintsOffsets, b_imass, b_ePos, b_posCorrection);
-    enqueueKernelHelper(k10_apply_corrections_2       , particleCount  , b_pos, b_ePos, b_posCorrection, b_phase);
+    enqueueKernelHelper(k06_compute_corrections       , particleCount  , b_ePos, b_imass, b_lambdas, b_posCorrection, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
+    enqueueKernelHelper(k07_apply_corrections_1       , particleCount  , b_pos, b_ePos, b_posCorrection, b_phase);
+    enqueueKernelHelper(k08_solve_distance_constraints, particleCount, b_particleConstraints, b_particleConstraintsOffsets, b_imass, b_ePos, b_posCorrection);
+    enqueueKernelHelper(k09_apply_corrections_2       , particleCount  , b_pos, b_ePos, b_posCorrection, b_phase);
 
     // update particle velocities using corrected predictions, then correct fluid velocities for vorticity & viscosity
-    enqueueKernelHelper(k11_update_velocity          , particleCount  , DELTA_TIME, b_pos, b_vel, b_ePos, b_phase, staticParticleVelX, staticParticleVelY, staticParticleVelZ);
-    enqueueKernelHelper(k12_compute_vorticity        , particleCount  , b_pos, b_vel, b_vorticities, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
-    enqueueKernelHelper(k13_apply_vorticity_viscosity, particleCount  , b_pos, b_vel, b_vorticities, b_velCorrection, b_imass, DELTA_TIME, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
-    enqueueKernelHelper(k14_correct_fluid_velocity   , particleCount  , b_vel, b_velCorrection);
+    enqueueKernelHelper(k10_update_velocity          , particleCount  , DELTA_TIME, b_pos, b_vel, b_ePos, b_phase, staticParticleVelX, staticParticleVelY, staticParticleVelZ);
+    enqueueKernelHelper(k11_compute_vorticity        , particleCount  , b_pos, b_vel, b_vorticities, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
+    enqueueKernelHelper(k12_apply_vorticity_viscosity, particleCount  , b_pos, b_vel, b_vorticities, b_velCorrection, b_imass, DELTA_TIME, b_cellIDsOfParticles, b_cellStartAndEndIDs, b_sortedParticleIDs, b_phase);
+    enqueueKernelHelper(k13_correct_fluid_velocity   , particleCount  , b_vel, b_velCorrection);
 
     clQueue.enqueueReleaseGLObjects(&glMemoryObjects);
     clQueue.finish();

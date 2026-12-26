@@ -99,15 +99,14 @@ private:
         k03_find_cells_start_and_end,
         k04_sort_particle_ids_by_cell,
         k05_compute_lambdas,
-        k06_compute_fluid_corrections,
-        k07_compute_solid_corrections,
-        k08_apply_corrections_1,
-        k09_solve_distance_constraints,
-        k10_apply_corrections_2,
-        k11_update_velocity,
-        k12_compute_vorticity,
-        k13_apply_vorticity_viscosity,
-        k14_correct_fluid_velocity,
+        k06_compute_corrections,
+        k07_apply_corrections_1,
+        k08_solve_distance_constraints,
+        k09_apply_corrections_2,
+        k10_update_velocity,
+        k11_compute_vorticity,
+        k12_apply_vorticity_viscosity,
+        k13_correct_fluid_velocity,
         kernelCount
     };
 

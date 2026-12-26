@@ -173,7 +173,7 @@ kernel void compute_lambdas(
     lambdas[i] = -(density / REST_DENSITY - 1.0) / (denominator + RELAXATION);
 }
 
-kernel void compute_fluid_corrections(
+kernel void compute_corrections(
     global float *eposBuffer,
     global float *imasses,
     global float *lambdas,
@@ -184,59 +184,52 @@ kernel void compute_fluid_corrections(
     global int *phase
 ) {
     int i = get_global_id(0);
-    if (phase[i] != PHASE_LIQUID) return;
-    float3 epos1 = getVec(eposBuffer, i);
-    float3 correction = (float3) (0, 0, 0);
-    int numNeighbours = 1; // start at 1 to prevent divide by zero
+    switch (phase[i]) {
+        case PHASE_LIQUID: {
+            float3 epos1 = getVec(eposBuffer, i);
+            float3 correction = (float3) (0, 0, 0);
+            int numNeighbours = 1; // start at 1 to prevent divide by zero
 
-    FOREACH_NEIGHBOUR_j
-        if (i == j) continue;
-        float3 epos2 = getVec(eposBuffer, j);
-        float3 diff = epos1 - epos2;
-        float dist = length(diff);
-        if (dist > KERNEL_SIZE || dist == 0) continue;
-        numNeighbours++;
-        float3 grad = w_spikygrad(dist) * (diff / dist);
-        float artificialPressure = -K_P * pow( w_poly6(dist) / w_poly6(DQ_P * KERNEL_SIZE), E_P );
-        correction += (lambdas[i] + lambdas[j] + artificialPressure) * grad;
-    END_FOREACH_NEIGHBOUR_j
+            FOREACH_NEIGHBOUR_j
+                if (i == j) continue;
+                float3 epos2 = getVec(eposBuffer, j);
+                float3 diff = epos1 - epos2;
+                float dist = length(diff);
+                if (dist > KERNEL_SIZE || dist == 0) continue;
+                numNeighbours++;
+                float3 grad = w_spikygrad(dist) * (diff / dist);
+                float artificialPressure = -K_P * pow( w_poly6(dist) / w_poly6(DQ_P * KERNEL_SIZE), E_P );
+                correction += (lambdas[i] + lambdas[j] + artificialPressure) * grad;
+            END_FOREACH_NEIGHBOUR_j
 
-    correction /= REST_DENSITY;
-    correction /= numNeighbours;
-    setVec(corrections, i, correction);
-}
-
-
-kernel void compute_solid_corrections (
-    global float *eposBuffer,
-    global float *imasses,
-    global float *corrections,
-    global int *cellIDsOfParticles,
-    global int *cellStartAndEndIDs,
-    global int *sortedParticleIDs,
-    global int *phase
-) {
-    int i = get_global_id(0);
-    if (phase[i] != PHASE_SOLID) return;
-    float3 epos1 = getVec(eposBuffer, i);
-    float imass1 = imasses[i];
-    if (imass1 == 0) return;
-    float3 correction = (float3) (0, 0, 0);
-
-    FOREACH_NEIGHBOUR_j
-        if (i == j) continue;
-        float3 epos2 = getVec(eposBuffer, j);
-        float3 diff = epos1 - epos2;
-        float dist = length(diff);
-        float imass2 = imasses[j];
-        if (dist < 0.2f) {
-            float displacement = dist - 0.2f;
-            float w = imass1 / (imass1 + imass2);
-            correction -= w * displacement * (diff / dist);
+            correction /= REST_DENSITY;
+            correction /= numNeighbours;
+            setVec(corrections, i, correction);
+            break;
         }
-    END_FOREACH_NEIGHBOUR_j
+        case PHASE_SOLID: {
+            float3 epos1 = getVec(eposBuffer, i);
+            float imass1 = imasses[i];
+            if (imass1 == 0) return;
+            float3 correction = (float3) (0, 0, 0);
 
-    setVec(corrections, i, correction);
+            FOREACH_NEIGHBOUR_j
+                if (i == j) continue;
+                float3 epos2 = getVec(eposBuffer, j);
+                float3 diff = epos1 - epos2;
+                float dist = length(diff);
+                float imass2 = imasses[j];
+                if (dist < 0.2f) {
+                    float displacement = dist - 0.2f;
+                    float w = imass1 / (imass1 + imass2);
+                    correction -= w * displacement * (diff / dist);
+                }
+            END_FOREACH_NEIGHBOUR_j
+
+            setVec(corrections, i, correction);
+            break;
+        }
+    }
 }
 
 
