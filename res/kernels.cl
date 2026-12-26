@@ -137,7 +137,6 @@ float w_poly6(float dist, float h) {
 
 float w_spikygrad(float dist, float h) {
     dist = clamp(dist, (float) 0, (float) h);
-    if (dist < FLT_EPSILON) return 0; // too close = same particle = can't use this scalar kernel
     return ( -45 / (M_PI_F * pow(h, 6)) ) * (h - dist) * (h - dist);
 }
 
@@ -167,14 +166,13 @@ kernel void compute_lambdas(
         if (dist > KERNEL_SIZE) continue;
         // the added bit should be multiplied by an extra scalar if its a solid
         if (imasses[j] > 0) density += (1.0 / imasses[j]) * w_poly6(dist, KERNEL_SIZE);
-        if (i != j) {
-            float kgrad = w_spikygrad(dist, KERNEL_SIZE);
-            float tmp = kgrad / REST_DENSITY;
-            // the added bit should be multiplied by an extra scalar if its a solid
-            gradN += tmp * tmp;
-            // the added bit should be multiplied by an extra scalar if its a solid
-            gradS += normalize(diff) * kgrad;
-        }
+        if (i == j) continue;
+        float kgrad = w_spikygrad(dist, KERNEL_SIZE);
+        float tmp = kgrad / REST_DENSITY;
+        // the added bit should be multiplied by an extra scalar if its a solid
+        gradN += tmp * tmp;
+        // the added bit should be multiplied by an extra scalar if its a solid
+        gradS += normalize(diff) * kgrad;
     END_FOREACH_NEIGHBOUR_j
 
     gradS /= REST_DENSITY;
@@ -315,6 +313,7 @@ kernel void compute_vorticity (
     float3 vorticity = (float3) (0, 0, 0);
 
     FOREACH_NEIGHBOUR_j
+        if (i == j) continue;
         float3 velDiff = getVec(velBuffer, j) - vel;
         float3 posDiff = pos - getVec(posBuffer, j);
         float3 grad = w_spikygrad( length(posDiff), KERNEL_SIZE ) * normalize(posDiff);
@@ -353,9 +352,10 @@ kernel void apply_vorticity_viscosity (
     FOREACH_NEIGHBOUR_j
         float3 velDiff = getVec(velBuffer, j) - vel;
         float3 posDiff = pos - getVec(posBuffer, j);
+        avgNeighbourVelDiff += velDiff * w_poly6( length(posDiff), KERNEL_SIZE );
+        if (i == j) continue;
         float3 vort_j = getVec(vorticities, j);
         vortMagGrad += length(vort_j) * w_spikygrad( length(posDiff), KERNEL_SIZE ) * normalize(posDiff);
-        avgNeighbourVelDiff += velDiff * w_poly6( length(posDiff), KERNEL_SIZE );
     END_FOREACH_NEIGHBOUR_j
 
     float3 vorticity_force = RELAXATION * cross( normalize(vortMagGrad), vort_i );
