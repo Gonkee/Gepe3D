@@ -154,22 +154,19 @@ kernel void compute_lambdas(
     }
     float3 epos1 = getVec(eposBuffer, i);
     float density = 0;
-    float  gradN = 0; // gradient sum when other particle is neighbour
-    float3 gradS = 0; // gradient sum when other particle is self
+    float  gradN = 0;
+    float3 gradS = 0;
 
     FOREACH_NEIGHBOUR_j
+        if (i == j) continue;
         float3 epos2 = getVec(eposBuffer, j);
         float3 diff = epos1 - epos2;
         float dist = length(diff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
-        // the added bit should be multiplied by an extra scalar if its a solid
         if (imasses[j] > 0) density += (1.0 / imasses[j]) * w_poly6(dist, KERNEL_SIZE);
-        if (i == j) continue;
         float kgrad = w_spikygrad(dist, KERNEL_SIZE);
         float tmp = kgrad / REST_DENSITY;
-        // the added bit should be multiplied by an extra scalar if its a solid
         gradN += tmp * tmp;
-        // the added bit should be multiplied by an extra scalar if its a solid
         gradS += (diff / dist) * kgrad;
     END_FOREACH_NEIGHBOUR_j
 
@@ -350,12 +347,12 @@ kernel void apply_vorticity_viscosity (
     float3 avgNeighbourVelDiff = (float3) (0, 0, 0);
 
     FOREACH_NEIGHBOUR_j
+        if (i == j) continue;
         float3 velDiff = getVec(velBuffer, j) - vel;
         float3 posDiff = pos - getVec(posBuffer, j);
         float dist = length(posDiff);
         if (dist > KERNEL_SIZE || dist == 0) continue;
         avgNeighbourVelDiff += velDiff * w_poly6( dist, KERNEL_SIZE );
-        if (i == j) continue;
         float3 vort_j = getVec(vorticities, j);
         vortMagGrad += length(vort_j) * w_spikygrad( dist, KERNEL_SIZE ) * (posDiff / dist);
     END_FOREACH_NEIGHBOUR_j
